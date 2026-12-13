@@ -1,0 +1,15 @@
+Calculadora de Tributos - pacote offline 20261127-212049
+
+Este arquivo identifica o pacote: a versão e o commit de cada componente que o compõe.
+O rodapé da interface mostra só a versão do banco de dados e a da api-regime-geral.
+Banco: vigências antecipadas para testes.
+
+componente                           versão           commit
+api-regime-geral                     1.7.3-a286b4b3   a286b4b3
+api-split-payment-simplificado       master-0c3e9527  0c3e9527
+api-simples-nacional                 1.0.2-89b6e559   89b6e559
+danfse                               -                3ff1b00f
+scripts-python-exemplo               -                cd75457e
+calculadora-frontend                 -                164f7321
+banco de dados                       V0074            0fd8adb8
+empacotamento (calculadora-offline)  -                31087869

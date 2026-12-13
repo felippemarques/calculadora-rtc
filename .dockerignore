@@ -1,0 +1,9 @@
+# Contexto da imagem das APIs (Dockerfile da raiz): só jars, bancos usados e entrypoint.sh
+.git
+fonte
+front
+scripts
+*.md
+versoes.txt
+calculadora/db/calculadora.db
+calculadora/db/calculadora-nonpro.db

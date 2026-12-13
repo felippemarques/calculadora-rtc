@@ -1,0 +1,4 @@
+# Scripts rodam no Linux dos containers: sempre LF, mesmo com core.autocrlf=true no Windows.
+*.sh text eol=lf
+# Front compilado do pacote oficial: guardar byte a byte, sem conversão de fim de linha.
+front/html/** -text

@@ -1,14 +1,33 @@
 version: '3.8'
 
 services:
+  # Porta de entrada (domínio do Coolify): front com senha e proxy para as APIs.
+  # /api (regime geral) segue sem senha para o WM10.
   calculadora:
-    build: .
+    build: ./front
     container_name: calculadora-tributaria
     ports:
       - "8081:8080"
     restart: unless-stopped
-    volumes:
-      - calculadora-db:/app/calculadora/db
+    environment:
+      - FRONT_USUARIO=${FRONT_USUARIO}
+      - FRONT_SENHA=${FRONT_SENHA}
+    depends_on:
+      - regime-geral
+      - split-payment
+      - simples-nacional
 
-volumes:
-  calculadora-db:
+  regime-geral:
+    build: .
+    command: ["api-regime-geral"]
+    restart: unless-stopped
+
+  split-payment:
+    build: .
+    command: ["api-split-payment-simplificado"]
+    restart: unless-stopped
+
+  simples-nacional:
+    build: .
+    command: ["api-simples-nacional"]
+    restart: unless-stopped

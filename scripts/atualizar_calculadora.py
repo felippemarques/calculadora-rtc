@@ -1,11 +1,12 @@
-"""Atualiza a calculadora a partir do pacote oficial da Receita (calculadora-jar.zip).
+"""Atualiza a calculadora a partir do pacote oficial completo da Receita (calculadora.zip).
 
-O pacote traz api-regime-geral.jar, calculadora/db/calculadora-pro.db e codigo-fonte-backend.zip.
-O banco do pacote é gerado para o ambiente de testes da Receita: o afterMigrate.sql aplica
-ajustes só de teste (vigência retroativa a 2025, regras de 2027 antecipadas, Imposto Seletivo
-em 2026). Este script regera o banco a partir do fonte, na mesma ordem do Flyway oficial, sem
-os comandos que alteram dados no afterMigrate.sql, como fazia o afterMigrate-pro.sql dos pacotes
-antigos.
+O pacote traz codigo-fonte-backend.zip e a imagem calculadora.tar.gz, com as três APIs
+(regime geral, split payment e Simples Nacional), o banco calculadora-pro.db, o split.db e o
+front (/usr/share/nginx/html). O banco do pacote é gerado para o ambiente de testes da Receita
+(o versoes.txt diz "vigências antecipadas para testes"): o afterMigrate.sql aplica ajustes só de
+teste (vigência retroativa a 2025, regras de 2027 antecipadas, Imposto Seletivo em 2026). Este
+script regera o banco a partir do fonte, na mesma ordem do Flyway oficial, sem os comandos que
+alteram dados no afterMigrate.sql, como fazia o afterMigrate-pro.sql dos pacotes antigos.
 
 Provas antes de gravar qualquer arquivo:
   1. Gerado com o afterMigrate.sql inteiro, o banco tem de sair idêntico ao do pacote
@@ -14,24 +15,36 @@ Provas antes de gravar qualquer arquivo:
      e foreign_key_check. O script lista o que ficou de fora e o que mudou em relação ao do pacote.
 
 Uso (na raiz do repositório):
-  python scripts/atualizar_calculadora.py <caminho do calculadora-jar.zip>
+  python scripts/atualizar_calculadora.py <caminho do calculadora.zip>
 
-Grava api-regime-geral.jar e calculadora/db/calculadora-pro.db. Sem dependências fora da
-biblioteca padrão.
+Grava os três jars, calculadora/db/calculadora-pro.db (de produção), calculadora/db/split.db,
+versoes.txt e front/html/ (substituído inteiro). Sem dependências fora da biblioteca padrão.
 """
 
 import io
 import os
 import re
+import shutil
 import sqlite3
 import sys
+import tarfile
 import tempfile
 import zipfile
 from collections import Counter
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DESTINO_JAR = os.path.join(RAIZ, "api-regime-geral.jar")
 DESTINO_BANCO = os.path.join(RAIZ, "calculadora", "db", "calculadora-pro.db")
+DESTINO_FRONT = os.path.join(RAIZ, "front", "html")
+# Arquivos da imagem oficial copiados sem mudança: caminho na imagem -> caminho no repositório
+ARQUIVOS_DA_IMAGEM = {
+    "calculadora/api-regime-geral.jar": "api-regime-geral.jar",
+    "calculadora/api-split-payment-simplificado.jar": "api-split-payment-simplificado.jar",
+    "calculadora/api-simples-nacional.jar": "api-simples-nacional.jar",
+    "calculadora/db/db/split.db": "calculadora/db/split.db",
+    "calculadora/versoes.txt": "versoes.txt",
+}
+BANCO_DA_IMAGEM = "calculadora/calculadora/db/calculadora-pro.db"
+FRONT_DA_IMAGEM = "usr/share/nginx/html/"
 COMANDOS_DE_DADOS = {"UPDATE", "INSERT", "DELETE", "REPLACE"}
 
 
@@ -40,16 +53,38 @@ def somente_leitura(caminho):
     return "file:" + caminho.replace("\\", "/") + "?immutable=1"
 
 
-def ler_pacote(caminho_zip):
+def ler_pacote(caminho_zip, pasta):
+    """Abre o fonte do backend e extrai da imagem, para pasta/imagem e pasta/front, o que o
+    repositório usa."""
     pacote = zipfile.ZipFile(caminho_zip)
-    jar = pacote.read("api-regime-geral.jar")
-    banco_oficial = pacote.read("calculadora/db/calculadora-pro.db")
+    if "calculadora.tar.gz" not in pacote.namelist():
+        sys.exit("Use o pacote completo (download/url?platform=default): o calculadora-jar.zip não traz o front nem as outras APIs.")
     fonte = zipfile.ZipFile(io.BytesIO(pacote.read("codigo-fonte-backend.zip")))
     baseline = [n for n in fonte.namelist() if n.endswith("criacao/B0001__sistema_tributario_completo.sql")]
     if len(baseline) != 1:
         sys.exit("Não achei o B0001 no codigo-fonte-backend.zip; o layout do pacote mudou.")
     pasta_sql = baseline[0][: -len("criacao/B0001__sistema_tributario_completo.sql")]
-    return jar, banco_oficial, fonte, pasta_sql
+
+    achados = set()
+    with pacote.open("calculadora.tar.gz") as compactado, tarfile.open(fileobj=compactado, mode="r|gz") as imagem:
+        for membro in imagem:
+            nome = membro.name.removeprefix("./")
+            if not membro.isfile() or ".." in nome.split("/"):
+                continue
+            if nome in ARQUIVOS_DA_IMAGEM or nome == BANCO_DA_IMAGEM:
+                destino = os.path.join(pasta, "imagem", nome)
+            elif nome.startswith(FRONT_DA_IMAGEM):
+                destino = os.path.join(pasta, "front", nome[len(FRONT_DA_IMAGEM):])
+            else:
+                continue
+            os.makedirs(os.path.dirname(destino), exist_ok=True)
+            with imagem.extractfile(membro) as origem, open(destino, "wb") as saida:
+                shutil.copyfileobj(origem, saida)
+            achados.add(nome)
+    faltam = (set(ARQUIVOS_DA_IMAGEM) | {BANCO_DA_IMAGEM}) - achados
+    if faltam or not os.path.isfile(os.path.join(pasta, "front", "index.html")):
+        sys.exit(f"O layout da imagem mudou; faltam: {sorted(faltam) or 'front/index.html'}")
+    return fonte, pasta_sql
 
 
 def ler_sql(fonte, pasta_sql, relativo):
@@ -174,12 +209,9 @@ def diferencas(caminho_a, caminho_b):
 def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
-    jar, banco_oficial, fonte, pasta_sql = ler_pacote(sys.argv[1])
-
     with tempfile.TemporaryDirectory() as pasta:
-        oficial = os.path.join(pasta, "oficial.db")
-        with open(oficial, "wb") as arquivo:
-            arquivo.write(banco_oficial)
+        fonte, pasta_sql = ler_pacote(sys.argv[1], pasta)
+        oficial = os.path.join(pasta, "imagem", BANCO_DA_IMAGEM)
         historico = sqlite3.connect(somente_leitura(oficial), uri=True)
         scripts = [s for (s,) in historico.execute("SELECT script FROM flyway_schema_history ORDER BY installed_rank")]
         versao = historico.execute("SELECT * FROM VERSAO_BASE_DADO ORDER BY rowid DESC LIMIT 1").fetchone()
@@ -203,11 +235,12 @@ def main():
         for tabela, contagem in diferencas(producao, oficial):
             print(f"  {tabela}: {contagem}")
 
-        with open(DESTINO_JAR, "wb") as arquivo:
-            arquivo.write(jar)
-        with open(producao, "rb") as origem, open(DESTINO_BANCO, "wb") as destino:
-            destino.write(origem.read())
-    print(f"Gravados {DESTINO_JAR} e {DESTINO_BANCO}.")
+        for na_imagem, no_repositorio in ARQUIVOS_DA_IMAGEM.items():
+            shutil.copyfile(os.path.join(pasta, "imagem", na_imagem), os.path.join(RAIZ, no_repositorio))
+        shutil.copyfile(producao, DESTINO_BANCO)
+        shutil.rmtree(DESTINO_FRONT, ignore_errors=True)
+        shutil.copytree(os.path.join(pasta, "front"), DESTINO_FRONT)
+    print(f"Gravados: {', '.join(ARQUIVOS_DA_IMAGEM.values())}, calculadora/db/calculadora-pro.db (produção) e front/html/.")
 
 
 if __name__ == "__main__":
