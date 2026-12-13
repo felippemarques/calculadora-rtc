@@ -75,10 +75,9 @@ Até 12/2026 o `entrypoint.sh` só copiava quando o arquivo não existia. Por is
 
 A resposta da 1.7.3 mudou em relação à 1.1.0: `memoriaCalculo` foi para `IBSCBS.memoriaCalculo.{cbs,ibsUF,ibsMun}`, e entraram `calculoSimulado` e os totais `gMono`. Os caminhos que o `mkfNF_nota_item_rtc` lê não mudaram.
 
-O health check do README (`/api/dados-abertos/versao`) não bate com o código: o caminho dentro do container é `/api/calculadora/dados-abertos/versao`.
-
 ## Cuidados
 
+- Deploy: o recurso no Coolify usa a fonte "Public GitHub" e publica a cada push na main pelo webhook do repositório (criado em 13/12/2026). Sem esse webhook, só deploy manual pelo painel. O banco que estava em produção antes da 1.7.3 (V0029) está no commit `bbe65f3`, para o caso de rollback.
 - Fim de linha: `core.autocrlf=true` nesta máquina deixa `entrypoint.sh` com CRLF na cópia de trabalho (no índice está LF). Build local feito daqui gera um shebang `/bin/sh\r` e o container não sobe. O Coolify clona no Linux e recebe LF. Para build local, montar o contexto com `tr -d '\r' < entrypoint.sh`.
 - A API online da Receita (piloto) bloqueia rajadas de pedidos automáticos ("Request Rejected"). Para comparar cálculos, subir um container local com o banco do pacote em vez de chamar a API online em lote.
 - Commits recentes usam prefixo em maiúsculas: `ADD:`, `FIX:`, `UPDATE:`, `REFAC:`.

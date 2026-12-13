@@ -31,8 +31,8 @@ Esta é a versão *offline* da calculadora, ideal para ser integrada via API RES
 Após o deploy ser concluído com sucesso, use este endpoint para confirmar que a API está online e acessando o banco de dados:
 
 ```
-# Exemplo (com Base Path /api):
-https://calculadora.seudominio.com.br/api/dados-abertos/versao
+# Exemplo (o prefixo /api é o context-path da própria aplicação):
+https://calculadora.seudominio.com.br/api/calculadora/dados-abertos/versao
 ```
 
 ---
