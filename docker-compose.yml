@@ -2,7 +2,7 @@ version: '3.8'
 
 services:
   # Porta de entrada (domínio do Coolify): front com senha e proxy para as APIs.
-  # /api (regime geral) segue sem senha para o WM10.
+  # /api (regime geral) aceita o segredo do WM10 (API_TOKEN_WM10) ou a senha do front.
   calculadora:
     build: ./front
     container_name: calculadora-tributaria
@@ -12,6 +12,7 @@ services:
     environment:
       - FRONT_USUARIO=${FRONT_USUARIO}
       - FRONT_SENHA=${FRONT_SENHA}
+      - API_TOKEN_WM10=${API_TOKEN_WM10}
     depends_on:
       - regime-geral
       - split-payment

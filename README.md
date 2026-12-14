@@ -22,7 +22,11 @@ Esta é a versão *offline* da calculadora, ideal para ser integrada via API RES
     * **Domain:** Defina seu domínio (ex: `calculadora.seudominio.com.br`).
     * **Public Port (Porta Exposta):** Defina a porta **`8081`** (conforme definido no `docker-compose.yml`).
     * **Base Path (Opcional):** Para acessar via `calculadora.seudominio.com.br/api`, configure o **Base Path** como `/api` nas configurações de roteamento do Coolify.
-5.  **Senha do front:** Defina as variáveis de ambiente `FRONT_USUARIO` e `FRONT_SENHA`. Elas protegem a interface gráfica e as APIs de Split Payment e Simples Nacional. A API do Regime Geral (`/api`) fica aberta para integração. Sem as variáveis, a interface fica bloqueada.
+5.  **Senhas:** defina três variáveis de ambiente:
+    - `FRONT_USUARIO` e `FRONT_SENHA`: protegem a interface gráfica e todas as APIs. Sem elas, a interface fica bloqueada.
+    - `API_TOKEN_WM10`: segredo que o WM10 manda no cabeçalho `X-WM10-Token` para usar a API do Regime Geral (`/api`) sem a senha do front. Gere com `openssl rand -hex 32`; só letras e números, de 32 a 100 caracteres. Sem ela, `/api` só aceita a senha do front.
+
+    `GET /api/calculadora/dados-abertos/versao` fica aberto.
 6.  **Inicie o Deploy:** O Coolify fará o build, e o serviço deve entrar em estado "Running".
 
 ---

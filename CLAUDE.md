@@ -31,10 +31,17 @@ Arquivos:
 ## Comandos
 
 ```bash
-FRONT_USUARIO=teste FRONT_SENHA=teste docker compose up --build -d   # sobe local em http://localhost:8081
+FRONT_USUARIO=teste FRONT_SENHA=teste API_TOKEN_WM10=$(openssl rand -hex 32) docker compose up --build -d   # sobe local em http://localhost:8081
 curl http://localhost:8081/api/calculadora/dados-abertos/versao      # versão do app e do banco (sem senha)
 curl -u teste:teste http://localhost:8081/                            # front (com senha)
 python scripts/atualizar_calculadora.py <calculadora.zip>             # atualiza jars, bancos e front
+```
+
+Quem entra onde (segredo do WM10, senha do front, ninguém): `scripts/testar_acesso.sh`. Sem variáveis, testa só os bloqueios. Com `TOKEN`, `FRONT_USUARIO` e `FRONT_SENHA`, testa também as entradas. Não imprime segredo.
+
+```bash
+BASE=https://calc.wm10.cloud scripts/testar_acesso.sh
+BASE=http://localhost:8081 TOKEN=... FRONT_USUARIO=teste FRONT_SENHA=teste scripts/testar_acesso.sh
 ```
 
 Versão de um banco sem subir o container (tabela `VERSAO_BASE_DADO`). Abrir com `immutable=1`: os bancos antigos estão em modo WAL e uma conexão comum cria `-shm`/`-wal` ao lado do `.db`.
@@ -70,8 +77,31 @@ Se o layout do pacote mudar (outro nome de arquivo, outra pasta do SQL, outro bl
 ## Acesso e senha
 
 - `front/nginx.conf` exige senha (basic auth) para o front e para as rotas das APIs de split payment e Simples Nacional.
-- `/api` (regime geral) fica **sem senha**, porque o WM10 chama direto. As rotas mais específicas (`/api/split-payment`, `/api/calculadora/simples-nacional`, `/api/calculadora/observabilidade/simples-nacional`) vão para as outras APIs e exigem a senha.
-- A senha vem de `FRONT_USUARIO` e `FRONT_SENHA`, variáveis de ambiente do serviço `calculadora` no Coolify. O `front/senha.sh` gera o arquivo de senha na subida. Sem as duas variáveis, o front fica bloqueado para todos e `/api` continua no ar.
+- `/api` (regime geral) só atende dois tipos de pedido:
+  - com o segredo do WM10 no cabeçalho `X-WM10-Token`, que a `mkf.dbo.mkfHTTPRequest_API_Calc` manda;
+  - com a senha do front, que o navegador manda já no primeiro pedido depois do login.
+
+  Exceção: `GET /api/calculadora/dados-abertos/versao` (caminho exato) fica sem senha, para monitoramento.
+
+  As rotas mais específicas (`/api/split-payment`, `/api/calculadora/simples-nacional`, `/api/calculadora/observabilidade/simples-nacional`) vão para as outras APIs e exigem a senha do front. O segredo do WM10 não abre essas rotas.
+- **Senha do front:** vem de `FRONT_USUARIO` e `FRONT_SENHA`, variáveis do serviço `calculadora` no Coolify. O `front/senha.sh` gera o arquivo de senha na subida. Sem as duas variáveis, ninguém entra no front.
+- **Segredo do WM10:** vem de `API_TOKEN_WM10`, também no Coolify (gerar com `openssl rand -hex 32`). O `front/senha.sh` grava o segredo em `/etc/nginx/token-wm10.map`, que o `map` do `front/nginx.conf` inclui.
+  - Só aceita letras e números, de 32 a 100 caracteres. Um valor maior não cabe no `map_hash_bucket_size` e o nginx não sobe.
+  - Sem a variável, ou com valor inválido, a `/api` fecha: só a senha do front passa, e as notas do WM10 saem sem IBS/CBS. Nunca abre.
+  - Só passa sem senha quando o pedido não traz `Authorization`. O Cloudflare deixa passar de qualquer IP quem traz esse cabeçalho; sem essa condição, um segredo vazado furaria a regra de IP.
+  - No WM10, o mesmo valor fica na tabela `mkf.dbo.mkfCalculadora_token`, que a procedure lê. Não fica no texto da procedure, porque esse texto vai para os dumps do `mkf.sql`. O script é `wm10.com.br/app/database/2026-12-14_calc_token_wm10.sql`, com `<SEGREDO>` no lugar do valor.
+  - Para trocar o segredo, mudar a tabela (`UPDATE`) e o Coolify juntos. Entre um e outro, as notas falham.
+- **Log do nginx** (formato `calc`): `cf=` é o IP do cliente segundo o Cloudflare, só informativo; `usuario=` é o usuário do front; `wm10=` vale `ok`, `sem` ou `errado`. O valor do segredo nunca vai ao log.
+- **Cloudflare (zona `wm10.cloud`):** regra personalizada do WAF, ação Block. Barra a `/api` que não vem do IP do SQL Server do WM10 e não traz `Authorization`. O IP sai das linhas `wm10=ok` do log e não vai para este repositório público. Expressão, com o IP no lugar indicado:
+
+  ```
+  (starts_with(http.request.uri.path, "/api") and not ip.src in {<IP do SQL Server>} and not any(lower(http.request.headers.names[*])[*] == "authorization") and http.request.uri.path ne "/api/calculadora/dados-abertos/versao")
+  ```
+
+  Se o SQL Server mudar de IP, as notas param até a regra ser atualizada. Quem bate direto no servidor, sem passar pelo Cloudflare, ainda precisa do segredo.
+
+  Em 14/12/2026, a Hostinger respondia direto, sem Cloudflare, na porta 8081 (porta publicada no `docker-compose.yml`) e no 443 com `Host: calc.wm10.cloud`. Nesse caso, a regra de IP só vale com o firewall do servidor aceitando 80/443 apenas do Cloudflare e fechando a 8081.
+- **Repositório público:** segredo, IP e nome do SQL Server não entram em arquivo commitado.
 - O nginx resolve os nomes dos serviços a cada pedido (`resolver 127.0.0.11`): sobe mesmo com uma API ainda iniciando.
 
 ## API do regime geral (context-path `/api`)
