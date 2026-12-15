@@ -6,8 +6,11 @@ services:
   calculadora:
     build: ./front
     container_name: calculadora-tributaria
+    # Só na própria máquina (teste local em http://localhost:8081). Em produção o Traefik do Coolify
+    # chega ao container pela rede do Docker, na 8080; publicada para fora, a porta deixava a
+    # calculadora acessível sem passar pelo Cloudflare.
     ports:
-      - "8081:8080"
+      - "127.0.0.1:8081:8080"
     restart: unless-stopped
     environment:
       - FRONT_USUARIO=${FRONT_USUARIO}

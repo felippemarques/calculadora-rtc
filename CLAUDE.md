@@ -95,12 +95,17 @@ Se o layout do pacote mudar (outro nome de arquivo, outra pasta do SQL, outro bl
 - **Cloudflare (zona `wm10.cloud`):** regra personalizada do WAF, ação Block. Barra a `/api` que não vem do IP do SQL Server do WM10 e não traz `Authorization`. O IP sai das linhas `wm10=ok` do log e não vai para este repositório público. Expressão, com o IP no lugar indicado:
 
   ```
-  (starts_with(http.request.uri.path, "/api") and not ip.src in {<IP do SQL Server>} and not any(lower(http.request.headers.names[*])[*] == "authorization") and http.request.uri.path ne "/api/calculadora/dados-abertos/versao")
+  (http.host eq "calc.wm10.cloud" and starts_with(http.request.uri.path, "/api") and not ip.src in {<IP do SQL Server>} and not any(lower(http.request.headers.names[*])[*] == "authorization") and http.request.uri.path ne "/api/calculadora/dados-abertos/versao")
   ```
 
   Se o SQL Server mudar de IP, as notas param até a regra ser atualizada. Quem bate direto no servidor, sem passar pelo Cloudflare, ainda precisa do segredo.
 
-  Em 14/12/2026, a Hostinger respondia direto, sem Cloudflare, na porta 8081 (porta publicada no `docker-compose.yml`) e no 443 com `Host: calc.wm10.cloud`. Nesse caso, a regra de IP só vale com o firewall do servidor aceitando 80/443 apenas do Cloudflare e fechando a 8081.
+  A regra de IP só vale se a origem não aceitar pedido de fora do Cloudflare. Até 14/12/2026, a Hostinger respondia direto na 8081 e no 443 com `Host: calc.wm10.cloud`. Como ficou:
+  - a 8081 só escuta em `127.0.0.1` (`docker-compose.yml`);
+  - o firewall da VPS (hPanel: VPS → Security → Firewall) aceita TCP `80:443` só das faixas do Cloudflare (cloudflare.com/ips-v4 e ips-v6) e TCP 22 de qualquer lugar, e descarta o resto, inclusive o 8000 (Coolify) e o 6001/6002;
+  - o painel do Coolify é aberto por https://coolify.wm10.cloud.
+
+  Se o Cloudflare mudar as faixas, atualizar o firewall.
 - **Repositório público:** segredo, IP e nome do SQL Server não entram em arquivo commitado.
 - O nginx resolve os nomes dos serviços a cada pedido (`resolver 127.0.0.11`): sobe mesmo com uma API ainda iniciando.
 
