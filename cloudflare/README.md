@@ -12,6 +12,7 @@ O repositório é público. A URL do `run.app` traz o número do projeto, e o se
    - **Variável `RUN_APP_URL`:** a URL do serviço. Pegue com `gcloud run services describe calculadora-regime-geral --region=southamerica-east1 --format='value(status.url)'`.
    - **Segredo `ORIGEM_CLOUDFLARE`:** o mesmo valor gravado no segredo `origem-cloudflare` do Google.
 4. Em **Settings → Domains & Routes → Add → Custom domain**, informe `api-calc.wm10.cloud`. O Cloudflare cria o DNS e o certificado.
+   - Na mesma tela, **desligue `workers.dev` e `Preview URLs`**. Nesses endereços a regra de IP da zona não vale. O código já recusa (404) qualquer host que não seja `api-calc.wm10.cloud`, mas desligar fecha a porta de vez.
 5. Em **Security → Security rules**, crie uma regra própria para `api-calc`. A da parte 1 fica só para `calc.wm10.cloud`.
    - Não copie a regra da parte 1: ela deixa passar quem traz `Authorization`, por causa do front, e em `api-calc` não há front.
    - **Nome:** `Calculadora RTC - api-calc só WM10`.

@@ -12,6 +12,11 @@ export default {
     }
 
     const entrada = new URL(request.url);
+    // Só pelo domínio api-calc.wm10.cloud, onde vale a regra de IP do WAF da zona. No *.workers.dev e nas
+    // URLs de preview do Worker essa regra não existe (desligue-as também no painel).
+    if (entrada.hostname !== "api-calc.wm10.cloud") {
+      return new Response("Não encontrado\n", { status: 404 });
+    }
     // Só a /api do regime geral existe no Google. O resto volta 404 sem acordar o Cloud Run: robôs em
     // "/" e "/.env", e caminhos como "//api/...", que escapam do "/api*" da regra de IP do WAF.
     if (!entrada.pathname.startsWith("/api/")) {
