@@ -1,0 +1,4 @@
+*
+!gcp/gateway/nginx.conf
+!gcp/gateway/origem.sh
+!front/token-wm10.sh

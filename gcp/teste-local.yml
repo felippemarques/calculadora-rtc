@@ -1,0 +1,27 @@
+# Teste local do serviço do Cloud Run (gcp/service.yaml): os dois containers dividem a rede, como no
+# Cloud Run (o gateway chega ao regime geral em 127.0.0.1:8090). Na raiz do repositório:
+#   docker compose -f gcp/teste-local.yml --env-file <arquivo com API_TOKEN_WM10 e ORIGEM_CLOUDFLARE> up --build -d
+#   ESCOPO=api BASE=http://localhost:8082 ORIGEM=... TOKEN=... scripts/testar_acesso.sh
+name: calculadora-gcp-teste
+
+services:
+  regime-geral:
+    build: ..
+    command: ["api-regime-geral"]
+    environment:
+      - SERVER_PORT=8090
+      - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75
+    # A porta é publicada aqui porque o gateway usa a rede deste container.
+    ports:
+      - "127.0.0.1:8082:8080"
+
+  gateway:
+    build:
+      context: ..
+      dockerfile: gcp/gateway/Dockerfile
+    network_mode: "service:regime-geral"
+    environment:
+      - API_TOKEN_WM10=${API_TOKEN_WM10}
+      - ORIGEM_CLOUDFLARE=${ORIGEM_CLOUDFLARE}
+    depends_on:
+      - regime-geral

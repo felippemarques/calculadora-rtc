@@ -1,0 +1,51 @@
+# Publica a API do regime geral no Cloud Run a cada push na main (gatilho criado por
+# gcp/criar.sh gatilho). A Hostinger recebe o mesmo push pelo webhook do Coolify; o último passo
+# confere que as duas publicaram a mesma versão da calculadora e do banco.
+# Variáveis de shell vão com $$ (o Cloud Build usa $ para as substituições).
+substitutions:
+  _REGIAO: southamerica-east1
+  _REPO: southamerica-east1-docker.pkg.dev/${PROJECT_ID}/calculadora
+
+# Build, envio, publicação e até 6,5 min de comparação de versão passam dos 600 s padrão.
+timeout: 1200s
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+  dynamicSubstitutions: true
+
+steps:
+  - id: imagem-regime-geral
+    name: gcr.io/cloud-builders/docker
+    args: ["build", "-t", "${_REPO}/regime-geral:${SHORT_SHA}", "."]
+
+  - id: imagem-gateway
+    name: gcr.io/cloud-builders/docker
+    waitFor: ["-"]
+    args: ["build", "-f", "gcp/gateway/Dockerfile", "-t", "${_REPO}/gateway:${SHORT_SHA}", "."]
+
+  - id: enviar-imagens
+    name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    args:
+      - -c
+      - docker push ${_REPO}/regime-geral:${SHORT_SHA} && docker push ${_REPO}/gateway:${SHORT_SHA}
+
+  - id: publicar
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        digest() { gcloud artifacts docker images describe "$$1" --format='value(image_summary.fully_qualified_digest)'; }
+        RG=$$(digest ${_REPO}/regime-geral:${SHORT_SHA})
+        GW=$$(digest ${_REPO}/gateway:${SHORT_SHA})
+        sed -e "s|IMAGEM_REGIME_GERAL|$$RG|" -e "s|IMAGEM_GATEWAY|$$GW|" \
+            -e "s|CONTA_RUN|calculadora-run@${PROJECT_ID}.iam.gserviceaccount.com|" \
+            gcp/service.yaml > /workspace/service.yaml
+        gcloud run services replace /workspace/service.yaml --region=${_REGIAO}
+
+  - id: comparar-versao
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args: ["gcp/comparar_versao.sh"]

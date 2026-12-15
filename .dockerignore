@@ -7,3 +7,10 @@ scripts
 versoes.txt
 calculadora/db/calculadora.db
 calculadora/db/calculadora-nonpro.db
+gcp
+cloudflare
+cloudbuild.yaml
+# Arquivos da imagem do gateway do Google (gcp/gateway/Dockerfile, contexto na raiz), caso o build
+# não use o gcp/gateway/Dockerfile.dockerignore (BuildKit). A imagem das APIs copia arquivos explícitos.
+!front/token-wm10.sh
+!gcp/gateway/

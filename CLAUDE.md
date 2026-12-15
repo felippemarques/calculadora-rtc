@@ -85,7 +85,7 @@ Se o layout do pacote mudar (outro nome de arquivo, outra pasta do SQL, outro bl
 
   As rotas mais específicas (`/api/split-payment`, `/api/calculadora/simples-nacional`, `/api/calculadora/observabilidade/simples-nacional`) vão para as outras APIs e exigem a senha do front. O segredo do WM10 não abre essas rotas.
 - **Senha do front:** vem de `FRONT_USUARIO` e `FRONT_SENHA`, variáveis do serviço `calculadora` no Coolify. O `front/senha.sh` gera o arquivo de senha na subida. Sem as duas variáveis, ninguém entra no front.
-- **Segredo do WM10:** vem de `API_TOKEN_WM10`, também no Coolify (gerar com `openssl rand -hex 32`). O `front/senha.sh` grava o segredo em `/etc/nginx/token-wm10.map`, que o `map` do `front/nginx.conf` inclui.
+- **Segredo do WM10:** vem de `API_TOKEN_WM10`, também no Coolify (gerar com `openssl rand -hex 32`). O `front/token-wm10.sh` grava o segredo em `/etc/nginx/token-wm10.map`, que o `map` do `front/nginx.conf` inclui.
   - Só aceita letras e números, de 32 a 100 caracteres. Um valor maior não cabe no `map_hash_bucket_size` e o nginx não sobe.
   - Sem a variável, ou com valor inválido, a `/api` fecha: só a senha do front passa, e as notas do WM10 saem sem IBS/CBS. Nunca abre.
   - Só passa sem senha quando o pedido não traz `Authorization`. O Cloudflare deixa passar de qualquer IP quem traz esse cabeçalho; sem essa condição, um segredo vazado furaria a regra de IP.

@@ -1,0 +1,72 @@
+# Serviço do Cloud Run com a API do regime geral (desenho em
+# docs/superpowers/specs/2026-12-15-google-cloud-design.md). Publicado pelo cloudbuild.yaml, que troca
+# IMAGEM_GATEWAY, IMAGEM_REGIME_GERAL e CONTA_RUN pelos valores do projeto: nada do projeto fica aqui.
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: calculadora-regime-geral
+  labels:
+    cloud.googleapis.com/location: southamerica-east1
+  annotations:
+    # O Worker do Cloudflare chega pela URL run.app, sem credencial do Google: a proteção é o
+    # X-Origem-Cloudflare e o X-WM10-Token no gateway.
+    run.googleapis.com/ingress: all
+    run.googleapis.com/invoker-iam-disabled: "true"
+spec:
+  template:
+    metadata:
+      annotations:
+        # Sem instância mínima: só liga com pedido (cota grátis); o Cloud Scheduler aquece no
+        # horário comercial. No máximo 2 instâncias, para o custo ter teto.
+        autoscaling.knative.dev/minScale: "0"
+        autoscaling.knative.dev/maxScale: "2"
+        # Cobrança por pedido (CPU só durante o pedido) e CPU extra na subida da JVM.
+        run.googleapis.com/cpu-throttling: "true"
+        run.googleapis.com/startup-cpu-boost: "true"
+        # O gateway só sobe depois que o regime geral passa na startup probe.
+        run.googleapis.com/container-dependencies: '{"gateway":["regime-geral"]}'
+    spec:
+      serviceAccountName: CONTA_RUN
+      containerConcurrency: 80
+      timeoutSeconds: 120
+      containers:
+        - name: gateway
+          image: IMAGEM_GATEWAY
+          ports:
+            - containerPort: 8080
+          env:
+            - name: API_TOKEN_WM10
+              valueFrom:
+                secretKeyRef:
+                  name: api-token-wm10
+                  key: latest
+            - name: ORIGEM_CLOUDFLARE
+              valueFrom:
+                secretKeyRef:
+                  name: origem-cloudflare
+                  key: latest
+          resources:
+            limits:
+              cpu: "0.5"
+              memory: 256Mi
+        - name: regime-geral
+          image: IMAGEM_REGIME_GERAL
+          env:
+            # A 8080 é do gateway (os containers dividem o localhost).
+            - name: SERVER_PORT
+              value: "8090"
+            # Com limite de memória, a JVM usaria só 25% para o heap.
+            - name: JAVA_TOOL_OPTIONS
+              value: "-XX:MaxRAMPercentage=75"
+          resources:
+            limits:
+              cpu: "1"
+              memory: 2Gi
+          startupProbe:
+            httpGet:
+              path: /api/calculadora/dados-abertos/versao
+              port: 8090
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 30
