@@ -6,6 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Só infraestrutura de deploy. Não há código-fonte próprio, build, lint nem testes. O repositório empacota a **Calculadora oficial da Reforma Tributária do Consumo (RTC)**, da Receita Federal/SERPRO, versão offline, num compose Docker publicado pelo Coolify em calc.wm10.cloud. O WM10 consome a API do regime geral para calcular IBS, CBS e IS (quem chama é a procedure `mkfNF_nota_item_rtc`).
 
+A API do regime geral roda também no Google Cloud Run, em api-calc.wm10.cloud. De segunda a sábado, das 7h às 20h (Brasília), o Google é o principal e a Hostinger fica de estepe; fora desse horário, o contrário. Ver "Google Cloud (regime geral)".
+
 Serviços do `docker-compose.yml`:
 
 | Serviço | O que é | Porta |
@@ -42,6 +44,14 @@ Quem entra onde (segredo do WM10, senha do front, ninguém): `scripts/testar_ace
 ```bash
 BASE=https://calc.wm10.cloud scripts/testar_acesso.sh
 BASE=http://localhost:8081 TOKEN=... FRONT_USUARIO=teste FRONT_SENHA=teste scripts/testar_acesso.sh
+ESCOPO=api BASE=https://api-calc.wm10.cloud scripts/testar_acesso.sh   # Google: de fora do SQL Server, toda a /api dá 403 e a versao, 200
+```
+
+O serviço do Google, local: `gcp/teste-local.yml` sobe o regime geral e o gateway do Cloud Run, com o gateway em http://localhost:8082. Precisa de `API_TOKEN_WM10` e `ORIGEM_CLOUDFLARE` no ambiente; os testes mandam a origem com `ORIGEM=...`.
+
+```bash
+API_TOKEN_WM10=... ORIGEM_CLOUDFLARE=... docker compose -f gcp/teste-local.yml up --build -d
+ESCOPO=api BASE=http://localhost:8082 TOKEN=... ORIGEM=... scripts/testar_acesso.sh
 ```
 
 Versão de um banco sem subir o container (tabela `VERSAO_BASE_DADO`). Abrir com `immutable=1`: os bancos antigos estão em modo WAL e uma conexão comum cria `-shm`/`-wal` ao lado do `.db`.
@@ -90,7 +100,7 @@ Se o layout do pacote mudar (outro nome de arquivo, outra pasta do SQL, outro bl
   - Sem a variável, ou com valor inválido, a `/api` fecha: só a senha do front passa, e as notas do WM10 saem sem IBS/CBS. Nunca abre.
   - Só passa sem senha quando o pedido não traz `Authorization`. O Cloudflare deixa passar de qualquer IP quem traz esse cabeçalho; sem essa condição, um segredo vazado furaria a regra de IP.
   - No WM10, o mesmo valor fica na tabela `mkf.dbo.mkfCalculadora_token`, que a procedure lê. Não fica no texto da procedure, porque esse texto vai para os dumps do `mkf.sql`. O script é `wm10.com.br/app/database/2026-12-14_calc_token_wm10.sql`, com `<SEGREDO>` no lugar do valor.
-  - Para trocar o segredo, mudar a tabela (`UPDATE`) e o Coolify juntos. Entre um e outro, as notas falham.
+  - Para trocar o segredo, mudar juntos a tabela (`UPDATE`), o Coolify e o segredo `api-token-wm10` do Google (ver "Google Cloud (regime geral)"). Entre um e outro, as notas falham ou caem no estepe.
 - **Log do nginx** (formato `calc`): `cf=` é o IP do cliente segundo o Cloudflare, só informativo; `usuario=` é o usuário do front; `wm10=` vale `ok`, `sem` ou `errado`. O valor do segredo nunca vai ao log.
 - **Cloudflare (zona `wm10.cloud`):** regra personalizada do WAF, ação Block. Barra a `/api` que não vem do IP do SQL Server do WM10 e não traz `Authorization`. O IP sai das linhas `wm10=ok` do log e não vai para este repositório público. Expressão, com o IP no lugar indicado:
 
@@ -108,6 +118,53 @@ Se o layout do pacote mudar (outro nome de arquivo, outra pasta do SQL, outro bl
   Se o Cloudflare mudar as faixas, atualizar o firewall.
 - **Repositório público:** segredo, IP e nome do SQL Server não entram em arquivo commitado.
 - O nginx resolve os nomes dos serviços a cada pedido (`resolver 127.0.0.11`): sobe mesmo com uma API ainda iniciando.
+
+## Google Cloud (regime geral)
+
+Desenho: `docs/superpowers/specs/2026-12-15-google-cloud-design.md`. Só a API do regime geral vai para o Google; front, split payment e Simples Nacional ficam só na Hostinger. Motivo: a Hostinger caiu 3 vezes em 2026 e as notas saíram sem IBS/CBS.
+
+**Caminho do pedido:** WM10 (SQL Server) → Cloudflare (`api-calc.wm10.cloud`, regra do WAF) → Worker `calculadora-api` (`cloudflare/worker.js`) → Cloud Run `calculadora-regime-geral` (região `southamerica-east1`, URL `run.app`) → container `gateway` (nginx, 8080) → container `regime-geral` (o mesmo `Dockerfile` da raiz, porta 8090).
+
+**Quem decide o servidor é a procedure `mkf.dbo.mkfHTTPRequest_API_Calc`** (scripts em `wm10.com.br/app/database/2026-12-15_calc_google_estepe_*.sql`):
+- só a URL do regime geral (`https://calc.wm10.cloud/api/calculadora/regime-geral...`) passa pelo Google; outras URLs vão só para a Hostinger, como antes;
+- de segunda a sábado, das 07:00 às 19:59 (Brasília), tenta o Google e, se falhar, a Hostinger; fora desse horário, o contrário;
+- para só em 2xx, ou em 400/404/422 com corpo JSON (resposta da calculadora). Todo o resto (transporte, 5xx, 401, 403, 408, 429, página de erro) repete no estepe;
+- cada desvio vira uma linha em `mkf.dbo.mkfCalculadora_reserva`. Se o principal falhou nos últimos 2 minutos, vai direto ao estepe;
+- desligar o Google (só Hostinger, sem estepe): `UPDATE mkf.dbo.mkfCalculadora_config SET google_ligado = 0`; religar: `= 1`. Voltar à procedure anterior: `..._rollback.sql`.
+
+**Proteção no Google** (`gcp/gateway/nginx.conf`):
+- a `/api` exige os dois cabeçalhos: `X-Origem-Cloudflare`, que o Worker põe, e `X-WM10-Token`. Sem a origem certa, 403; sem o segredo, 401. Não há a alternativa da senha do front;
+- `GET /api/calculadora/dados-abertos/versao` fica aberto. Fora da `/api`, 404;
+- regra própria do WAF para `api-calc`: bloqueia tudo que não vem do IP do SQL Server, exceto a `versao`. A expressão está em `cloudflare/README.md`; `workers.dev` e Preview URLs do Worker ficam desligados;
+- log do gateway: `cf=` é o IP do cliente que o Worker manda em `X-Cliente-IP`; `wm10=` e `origem=` valem `ok`, `sem` ou `errado`. Ver com `gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="calculadora-regime-geral"'`.
+
+**Arquivos:**
+- `gcp/service.yaml`: serviço do Cloud Run, com mínimo de 0 e máximo de 2 instâncias, CPU só durante o pedido e startup probe na `versao`;
+- `cloudbuild.yaml`: imagens, publicação e comparação de versão;
+- `gcp/comparar_versao.sh`: último passo do build;
+- `gcp/criar.sh`: criação única, um subcomando por parte (`apis`, `registro`, `segredos`, `contas`, `orcamento`, `gatilho`, `agendador`, `alerta`). Pode rodar de novo sem duplicar;
+- `gcp/teste-local.yml`: teste local do serviço;
+- `cloudflare/`: o Worker e o roteiro do painel.
+
+**Deploy:** o push na main publica nos dois lugares. O Coolify republica a Hostinger, e o gatilho `calculadora-main` do Cloud Build republica o Google. O último passo do build compara `versaoApp` e `versaoDb` de calc e api-calc por até 6 minutos. Versões diferentes fazem o build falhar, com e-mail e check vermelho no commit. Atualizar a calculadora segue a mesma rotina: os dois servidores recebem o mesmo push.
+
+**Segredos** (Secret Manager, gravados por `gcp/criar.sh segredos` a partir do ambiente):
+- `api-token-wm10`: o mesmo valor do Coolify e da tabela `mkfCalculadora_token`;
+- `origem-cloudflare`: o mesmo valor do segredo `ORIGEM_CLOUDFLARE` do Worker. Trocar os dois lados juntos.
+
+O Cloud Run lê o segredo quando a instância sobe. Depois de trocar, force uma revisão nova com `gcloud builds triggers run calculadora-main --region=southamerica-east1 --branch=main`.
+
+**Aquecimento, alertas e custo:**
+- a tarefa `aquecer-regime-geral` do Cloud Scheduler faz um `GET` na `versao` a cada 5 minutos, de segunda a sábado, das 6h às 19h55. Fora disso, o Google esfria: a JVM leva de 20 a 40 s para subir, e a procedure espera até 60 s quando o Google é o estepe;
+- alertas por e-mail: "Aquecimento da calculadora falhou" e "Build da calculadora falhou";
+- orçamento `calculadora-rtc` de R$ 20 por mês, que só avisa, a 50%, 90% e 100%;
+- custo esperado: zero, dentro da cota grátis. Cloud Run: 180 mil vCPU-s, 360 mil GiB-s e 2 milhões de pedidos por mês. Worker: 100 mil pedidos por dia. Cloud Scheduler: 3 tarefas;
+- instância mínima (sempre ligada) custaria cerca de R$ 178 por mês, e balanceador com domínio próprio, cerca de R$ 119. Por isso existe o Worker.
+
+**Cuidados:**
+- ID e número do projeto, URL `run.app` e e-mail dos alertas não entram no repositório: ficam no `gcloud config`, no painel do Cloudflare e no Google;
+- a imagem `cloud-sdk:slim` dos passos do build não tem `python3`;
+- neste Windows, o `gcloud.cmd` chamado pelo Git Bash quebra argumentos com espaço. Rode o `gcp/criar.sh` com o `gcloud` apontando para o Python do SDK: `"$SDK/platform/bundledpython/python.exe" "$SDK/lib/gcloud.py"`.
 
 ## API do regime geral (context-path `/api`)
 
@@ -136,6 +193,8 @@ A resposta da 1.7.3 mudou em relação à 1.1.0: `memoriaCalculo` foi para `IBSC
 ## Cuidados
 
 - Deploy: o recurso no Coolify usa a fonte "Public GitHub" e publica a cada push na main pelo webhook do repositório (criado em 13/12/2026). O domínio aponta para o serviço `calculadora`. O banco que estava em produção antes da 1.7.3 (V0029) está no commit `bbe65f3`, para o caso de rollback.
+  - Todo push na main, mesmo só de documentação, reinicia a Hostinger: a `/api` dela fica fora por cerca de 30 s. No horário do Google, ela é só o estepe. Fora dele, a procedure repete no Google, que pode estar frio (até 60 s por nota). Agrupar commits.
+  - O mesmo push dispara o build do Google (ver "Google Cloud (regime geral)").
 - Memória: em repouso, as três JVMs somam cerca de 1,65 GB (regime geral ~700 MB, Simples ~550 MB, split ~390 MB), sem limite de heap configurado.
 - `.gitattributes` força LF nos `.sh`. Arquivos `.sh` com CRLF quebram o shebang no container.
 - A API online da Receita (piloto) bloqueia rajadas de pedidos automáticos ("Request Rejected"). Para comparar cálculos, subir um container local com o banco do pacote em vez de chamar a API online em lote.

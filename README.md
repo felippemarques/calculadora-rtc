@@ -8,7 +8,7 @@ Esta é a versão *offline* da calculadora, ideal para ser integrada via API RES
 
 * **Motor de Cálculo Oficial:** Utiliza o componente JAR fornecido pela Receita Federal, garantindo aderência total à legislação.
 * **Deploy Automatizado:** Configuração pronta para Coolify via Docker Compose.
-* **Java 21:** Imagem Docker otimizada com Java 21 (Temurin) para compatibilidade máxima.
+* **Java 25:** Imagem Docker com Java 25 (Temurin), exigido pela calculadora desde a versão 1.7.3.
 * **Modo Offline:** Inclui o banco de dados SQLite oficial e o *profile* `offline` para operação totalmente isolada.
 
 ---
@@ -39,6 +39,19 @@ Após o deploy ser concluído com sucesso, use este endpoint para confirmar que 
 # Exemplo (o prefixo /api é o context-path da própria aplicação):
 https://calculadora.seudominio.com.br/api/calculadora/dados-abertos/versao
 ```
+
+---
+
+## ☁️ API do Regime Geral no Google Cloud (opcional)
+
+A API do Regime Geral também pode rodar no **Google Cloud Run**, atrás de um **Worker do Cloudflare**, com a instalação do Coolify como estepe. Quem escolhe o servidor e repete no outro quando um falha é o sistema que chama a API.
+
+* `gcp/service.yaml`: serviço do Cloud Run com dois containers. Um é o `gateway` (nginx), que exige o cabeçalho do Worker (`X-Origem-Cloudflare`) e o segredo (`X-WM10-Token`). O outro é o `regime-geral`, construído com o mesmo `Dockerfile`.
+* `cloudbuild.yaml`: a cada push na `main`, constrói as imagens, publica o serviço e confere que as duas instalações estão na mesma versão da calculadora e do banco.
+* `gcp/criar.sh`: cria, uma vez, tudo o que o projeto do Google precisa (APIs, registro de imagens, segredos, contas, orçamento, gatilho do build, aquecimento e alertas). Nada do projeto fica no repositório.
+* `cloudflare/`: o Worker e o passo a passo para publicá-lo no painel do Cloudflare.
+
+Sem instância mínima, o serviço cabe na cota gratuita do Cloud Run. O aquecimento só roda em horário comercial.
 
 ---
 ## 🤝 Contribuições
