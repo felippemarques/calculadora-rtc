@@ -129,7 +129,8 @@ Desenho: `docs/superpowers/specs/2026-12-15-google-cloud-design.md`. Só a API d
 - só a URL do regime geral (`https://calc.wm10.cloud/api/calculadora/regime-geral...`) passa pelo Google; outras URLs vão só para a Hostinger, como antes;
 - de segunda a sábado, das 07:00 às 19:59 (Brasília), tenta o Google e, se falhar, a Hostinger; fora desse horário, o contrário;
 - para só em 2xx, ou em 400/404/422 com corpo JSON (resposta da calculadora). Todo o resto (transporte, 5xx, 401, 403, 408, 429, página de erro) repete no estepe;
-- cada desvio vira uma linha em `mkf.dbo.mkfCalculadora_reserva`. Se o principal falhou nos últimos 2 minutos, vai direto ao estepe;
+- cada tentativa que falha vira uma linha em `mkf.dbo.mkfCalculadora_reserva`, com `banco` (o banco do cliente), `id_pedido` (o `Cod_NF_nota`), `tentativa` (1 = principal, 2 = estepe) e `sem_calculo` (1 quando a nota ficou sem IBS/CBS). Notas sem cálculo: `SELECT * FROM mkf.dbo.mkfCalculadora_reserva WHERE sem_calculo = 1 ORDER BY id DESC`. Script: `2026-12-16_calc_reserva_nota.sql`;
+- se o principal falhou nos últimos 2 minutos, vai direto ao estepe;
 - desligar o Google (só Hostinger, sem estepe): `UPDATE mkf.dbo.mkfCalculadora_config SET google_ligado = 0`; religar: `= 1`. Voltar à procedure anterior: `..._rollback.sql`.
 
 **Proteção no Google** (`gcp/gateway/nginx.conf`):
